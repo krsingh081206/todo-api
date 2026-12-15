@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Todo API - Deployment Architecture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 24px; background: #f4f6f9; color: #1f2933; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .sub { color: #5f6b7a; margin-bottom: 20px; font-size: 14px; }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #d9dee5; border-radius: 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 14px 0 22px; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 28px; height: 0; border-top: 3px solid; display: inline-block; }
+  .card { background: #fff; border: 1px solid #d9dee5; border-radius: 8px; padding: 16px 20px; margin-top: 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e6e9ee; vertical-align: top; }
+  th { background: #f4f6f9; }
+  code { background: #eef1f5; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+  .note { font-size: 13px; color: #5f6b7a; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Todo API: Deployment Architecture</h1>
+  <div class="sub">Node.js/Express on GKE with an OpenTelemetry Collector sidecar, Cloud SQL (private IP), Cloud Trace and Cloud Logging. Project <code>gcp-poc-app-dev</code>, region <code>us-east4</code>.</div>
+
+<svg viewBox="0 0 1160 760" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" font-size="12">
+  <defs>
+    <marker id="arrBlue" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1a73e8"/></marker>
+    <marker id="arrGreen" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#188038"/></marker>
+    <marker id="arrOrange" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#e8710a"/></marker>
+    <marker id="arrGray" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#6b7280"/></marker>
+    <marker id="arrPurple" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#8e44ad"/></marker>
+  </defs>
+
+  <!-- Developer / CI/CD -->
+  <rect x="20" y="20" width="250" height="150" rx="8" fill="#f3e8fb" stroke="#8e44ad"/>
+  <text x="32" y="40" font-weight="bold" fill="#5b2a86">CI/CD</text>
+  <rect x="35" y="55" width="105" height="40" rx="5" fill="#fff" stroke="#8e44ad"/>
+  <text x="87" y="72" text-anchor="middle">Developer</text>
+  <text x="87" y="87" text-anchor="middle" font-size="10" fill="#555">git push</text>
+  <rect x="155" y="55" width="100" height="40" rx="5" fill="#fff" stroke="#8e44ad"/>
+  <text x="205" y="72" text-anchor="middle">GitHub</text>
+  <text x="205" y="87" text-anchor="middle" font-size="10" fill="#555">krsingh081206/todo-api</text>
+  <rect x="35" y="110" width="220" height="48" rx="5" fill="#fff" stroke="#8e44ad"/>
+  <text x="145" y="128" text-anchor="middle">Cloud Build (cloudbuild.yaml)</text>
+  <text x="145" y="144" text-anchor="middle" font-size="10" fill="#555">docker build, push, kubectl apply k8s/</text>
+  <line x1="140" y1="75" x2="155" y2="75" stroke="#8e44ad" stroke-width="2" marker-end="url(#arrPurple)"/>
+  <line x1="205" y1="95" x2="190" y2="110" stroke="#8e44ad" stroke-width="2" marker-end="url(#arrPurple)"/>
+
+  <!-- Artifact Registry -->
+  <rect x="20" y="215" width="250" height="70" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text x="32" y="235" font-weight="bold" fill="#174ea6">Artifact Registry</text>
+  <text x="32" y="253" font-size="11">us-east4-docker.pkg.dev/&lt;project&gt;/demo-service</text>
+  <text x="32" y="270" font-size="11">image tag: $SHORT_SHA and latest</text>
+  <line x1="145" y1="158" x2="145" y2="215" stroke="#8e44ad" stroke-width="2" marker-end="url(#arrPurple)"/>
+  <text x="152" y="192" font-size="10" fill="#5b2a86">push image</text>
+
+  <!-- Clients -->
+  <rect x="330" y="20" width="150" height="50" rx="8" fill="#fff" stroke="#6b7280"/>
+  <text x="405" y="42" text-anchor="middle" font-weight="bold">Client</text>
+  <text x="405" y="58" text-anchor="middle" font-size="10" fill="#555">curl / browser (HTTP REST)</text>
+
+  <!-- GCP project boundary -->
+  <rect x="300" y="95" width="840" height="650" rx="10" fill="none" stroke="#9aa5b1" stroke-dasharray="6 4"/>
+  <text x="312" y="113" font-weight="bold" fill="#52606d">GCP project: gcp-poc-app-dev (us-east4)</text>
+
+  <!-- Load balancer -->
+  <rect x="330" y="130" width="190" height="52" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text x="425" y="151" text-anchor="middle" font-weight="bold" fill="#174ea6">External HTTP(S) Load Balancer</text>
+  <text x="425" y="168" text-anchor="middle" font-size="10">GKE Ingress (gce), HTTP only</text>
+  <line x1="405" y1="70" x2="405" y2="130" stroke="#1a73e8" stroke-width="2" marker-end="url(#arrBlue)"/>
+
+  <!-- VPC -->
+  <rect x="320" y="205" width="560" height="520" rx="8" fill="#fafbfc" stroke="#9aa5b1"/>
+  <text x="332" y="223" font-weight="bold" fill="#52606d">VPC network (VPC-native, private cluster)</text>
+
+  <!-- GKE cluster -->
+  <rect x="335" y="235" width="530" height="470" rx="8" fill="#f1f8f4" stroke="#188038"/>
+  <text x="347" y="253" font-weight="bold" fill="#0d652d">GKE cluster: example-private-cluster</text>
+  <text x="347" y="268" font-size="10" fill="#555">node pool: private-pool, node SA: dev-gke@gcp-poc-app-dev (scope cloud-platform)</text>
+
+  <!-- Namespace -->
+  <rect x="350" y="280" width="500" height="410" rx="8" fill="#fff" stroke="#188038" stroke-dasharray="4 3"/>
+  <text x="362" y="298" font-weight="bold" fill="#0d652d">Namespace: todo-app</text>
+
+  <!-- Ingress / Service -->
+  <rect x="370" y="310" width="220" height="40" rx="5" fill="#e6f4ea" stroke="#188038"/>
+  <text x="480" y="328" text-anchor="middle">Ingress: todo-api-ingress</text>
+  <text x="480" y="342" text-anchor="middle" font-size="10" fill="#555">path / (Prefix) to todo-api-svc:8080</text>
+  <rect x="620" y="310" width="210" height="40" rx="5" fill="#e6f4ea" stroke="#188038"/>
+  <text x="725" y="328" text-anchor="middle">Service: todo-api-svc</text>
+  <text x="725" y="342" text-anchor="middle" font-size="10" fill="#555">ClusterIP :8080 to targetPort http</text>
+  <line x1="590" y1="330" x2="620" y2="330" stroke="#188038" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <line x1="425" y1="182" x2="425" y2="310" stroke="#1a73e8" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <text x="432" y="250" font-size="10" fill="#174ea6">HTTP</text>
+
+  <!-- Pod -->
+  <rect x="370" y="375" width="460" height="215" rx="8" fill="#fff8e1" stroke="#f9ab00"/>
+  <text x="382" y="393" font-weight="bold" fill="#8a5a00">Pod: todo-api (Deployment, 1 replica)</text>
+  <line x1="725" y1="350" x2="725" y2="420" stroke="#188038" stroke-width="2" marker-end="url(#arrGreen)"/>
+
+  <rect x="385" y="410" width="200" height="165" rx="6" fill="#fff" stroke="#f9ab00"/>
+  <text x="485" y="428" text-anchor="middle" font-weight="bold">Container: todo-api</text>
+  <text x="485" y="446" text-anchor="middle" font-size="11">Node.js 22 + Express</text>
+  <text x="485" y="462" text-anchor="middle" font-size="11">node --require ./tracing.js ./app.js</text>
+  <text x="485" y="480" text-anchor="middle" font-size="11">Port 8080 (TCP probes)</text>
+  <text x="485" y="498" text-anchor="middle" font-size="11">OTel SDK + auto-instrumentation</text>
+  <text x="485" y="514" text-anchor="middle" font-size="11">Pino JSON logs to stdout</text>
+  <text x="485" y="532" text-anchor="middle" font-size="11">pg pool (max 10), migrations on start</text>
+  <text x="485" y="550" text-anchor="middle" font-size="10" fill="#555">env: DB_*, PORT, LOG_LEVEL,</text>
+  <text x="485" y="563" text-anchor="middle" font-size="10" fill="#555">GOOGLE_CLOUD_PROJECT</text>
+
+  <rect x="625" y="410" width="190" height="165" rx="6" fill="#fff" stroke="#f9ab00"/>
+  <text x="720" y="428" text-anchor="middle" font-weight="bold">Container: otel-collector</text>
+  <text x="720" y="446" text-anchor="middle" font-size="11">otel/opentelemetry-collector-contrib</text>
+  <text x="720" y="462" text-anchor="middle" font-size="11">0.120.0 (sidecar)</text>
+  <text x="720" y="482" text-anchor="middle" font-size="11">OTLP gRPC receiver :4317</text>
+  <text x="720" y="500" text-anchor="middle" font-size="11">resource, batch (512 / 5s)</text>
+  <text x="720" y="518" text-anchor="middle" font-size="11">googlecloud exporter</text>
+  <text x="720" y="538" text-anchor="middle" font-size="10" fill="#555">config: ConfigMap</text>
+  <text x="720" y="551" text-anchor="middle" font-size="10" fill="#555">otel-collector-config</text>
+
+  <line x1="585" y1="480" x2="625" y2="480" stroke="#e8710a" stroke-width="2" marker-end="url(#arrOrange)"/>
+  <text x="605" y="472" text-anchor="middle" font-size="9" fill="#a24f00">OTLP</text>
+  <text x="605" y="494" text-anchor="middle" font-size="9" fill="#a24f00">localhost</text>
+
+  <!-- ConfigMap / Secret -->
+  <rect x="370" y="610" width="140" height="62" rx="5" fill="#e6f4ea" stroke="#188038"/>
+  <text x="440" y="628" text-anchor="middle" font-size="11" font-weight="bold">ConfigMap todo-api-db</text>
+  <text x="440" y="644" text-anchor="middle" font-size="10" fill="#555">DB_HOST, DB_PORT, DB_NAME</text>
+  <text x="440" y="658" text-anchor="middle" font-size="10" fill="#555">(non-secret)</text>
+  <rect x="525" y="610" width="170" height="62" rx="5" fill="#fce8e6" stroke="#d93025"/>
+  <text x="610" y="628" text-anchor="middle" font-size="11" font-weight="bold">Secret todo-api-db-credentials</text>
+  <text x="610" y="644" text-anchor="middle" font-size="10" fill="#555">DB_USER, DB_PASSWORD</text>
+  <text x="610" y="658" text-anchor="middle" font-size="10" fill="#555">(created out-of-band)</text>
+  <rect x="710" y="610" width="125" height="62" rx="5" fill="#e6f4ea" stroke="#188038"/>
+  <text x="772" y="628" text-anchor="middle" font-size="11" font-weight="bold">Namespace</text>
+  <text x="772" y="644" text-anchor="middle" font-size="10" fill="#555">k8s/common/</text>
+  <text x="772" y="658" text-anchor="middle" font-size="10" fill="#555">applied first</text>
+  <line x1="440" y1="610" x2="460" y2="575" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrGray)"/>
+  <line x1="590" y1="610" x2="520" y2="575" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrGray)"/>
+
+  <!-- Cloud SQL -->
+  <rect x="930" y="215" width="190" height="95" rx="8" fill="#e8f0fe" stroke="#1a73e8"/>
+  <text x="1025" y="237" text-anchor="middle" font-weight="bold" fill="#174ea6">Cloud SQL for PostgreSQL</text>
+  <text x="1025" y="255" text-anchor="middle" font-size="11">Private IP (Private Service Access)</text>
+  <text x="1025" y="272" text-anchor="middle" font-size="11">port 5432, db: postgres</text>
+  <text x="1025" y="290" text-anchor="middle" font-size="10" fill="#555">table: todos, idx_todos_completed</text>
+  <path d="M585 450 H890 V262 H930" fill="none" stroke="#1a73e8" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <text x="780" y="443" font-size="10" fill="#174ea6">SQL over private IP :5432</text>
+
+  <!-- Cloud Trace -->
+  <rect x="930" y="355" width="190" height="75" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text x="1025" y="378" text-anchor="middle" font-weight="bold" fill="#0d652d">Cloud Trace</text>
+  <text x="1025" y="396" text-anchor="middle" font-size="11">Cloud Trace API</text>
+  <text x="1025" y="413" text-anchor="middle" font-size="10" fill="#555">needs roles/cloudtrace.agent</text>
+  <path d="M815 520 H900 V392 H930" fill="none" stroke="#e8710a" stroke-width="2" marker-end="url(#arrOrange)"/>
+  <text x="830" y="513" font-size="10" fill="#a24f00">spans (Cloud Trace API)</text>
+
+  <!-- Cloud Logging -->
+  <rect x="930" y="475" width="190" height="75" rx="8" fill="#e6f4ea" stroke="#188038"/>
+  <text x="1025" y="498" text-anchor="middle" font-weight="bold" fill="#0d652d">Cloud Logging</text>
+  <text x="1025" y="516" text-anchor="middle" font-size="11">GKE agent collects stdout</text>
+  <text x="1025" y="533" text-anchor="middle" font-size="10" fill="#555">trace_id, logging.googleapis.com/trace</text>
+  <path d="M485 575 V595 H910 V512 H930" fill="none" stroke="#6b7280" stroke-width="2" marker-end="url(#arrGray)"/>
+  <text x="640" y="590" font-size="10" fill="#555">JSON logs via stdout (node logging agent)</text>
+
+  <!-- correlation -->
+  <line x1="1025" y1="475" x2="1025" y2="430" stroke="#188038" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrGreen)"/>
+  <text x="1032" y="455" font-size="10" fill="#0d652d">log to trace link</text>
+
+  <!-- Cloud Build deploy path -->
+  <path d="M270 140 H300 V640 H350" fill="none" stroke="#8e44ad" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrPurple)"/>
+  <text x="305" y="400" font-size="10" fill="#5b2a86" transform="rotate(-90 305 400)">kubectl apply (get-credentials)</text>
+  <path d="M270 250 H300" stroke="#1a73e8" stroke-width="2" fill="none"/>
+  <path d="M595 350 V375" stroke="none"/>
+  <text x="32" y="305" font-size="10" fill="#555">GKE nodes pull the image from</text>
+  <text x="32" y="319" font-size="10" fill="#555">Artifact Registry at pod start.</text>
+
+  <!-- IAM -->
+  <rect x="930" y="595" width="190" height="95" rx="8" fill="#fef7e0" stroke="#f9ab00"/>
+  <text x="1025" y="617" text-anchor="middle" font-weight="bold" fill="#8a5a00">IAM / authentication</text>
+  <text x="1025" y="636" text-anchor="middle" font-size="10">Node SA: dev-gke@gcp-poc-app-dev</text>
+  <text x="1025" y="652" text-anchor="middle" font-size="10">roles/cloudtrace.agent</text>
+  <text x="1025" y="668" text-anchor="middle" font-size="10">ADC via metadata server</text>
+  <text x="1025" y="682" text-anchor="middle" font-size="10" fill="#555">no key files</text>
+  <path d="M930 640 H865" stroke="#f9ab00" stroke-width="1.5" stroke-dasharray="4 3" fill="none"/>
+</svg>
+
+  <div class="legend">
+    <span><i class="sw" style="border-color:#1a73e8"></i> Client / SQL traffic</span>
+    <span><i class="sw" style="border-color:#188038"></i> In-cluster routing</span>
+    <span><i class="sw" style="border-color:#e8710a"></i> Trace export (OTLP)</span>
+    <span><i class="sw" style="border-color:#6b7280;border-top-style:dashed"></i> Logs / config</span>
+    <span><i class="sw" style="border-color:#8e44ad"></i> CI/CD</span>
+  </div>
+
+  <div class="card">
+    <h2>Request and trace flow</h2>
+    <table>
+      <tr><th>#</th><th>Step</th><th>Detail</th></tr>
+      <tr><td>1</td><td>Client to Load Balancer</td><td>HTTP request to the GKE Ingress external IP.</td></tr>
+      <tr><td>2</td><td>Ingress to Service to Pod</td><td><code>todo-api-svc</code> (ClusterIP :8080) routes to the <code>todo-api</code> container.</td></tr>
+      <tr><td>3</td><td>App handles request</td><td>Express route span, optional <code>todo.create</code> span, <code>pg</code> query span.</td></tr>
+      <tr><td>4</td><td>SQL to Cloud SQL</td><td>Parameterized query over the private IP, port 5432.</td></tr>
+      <tr><td>5</td><td>Spans to collector</td><td>OTLP gRPC to <code>localhost:4317</code> (same pod), batched every 5s.</td></tr>
+      <tr><td>6</td><td>Collector to Cloud Trace</td><td>googlecloud exporter, authenticated as the node service account.</td></tr>
+      <tr><td>7</td><td>Logs to Cloud Logging</td><td>Pino JSON on stdout, collected by GKE, correlated by <code>trace_id</code>.</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Deployment pipeline (cloudbuild.yaml)</h2>
+    <table>
+      <tr><th>Step</th><th>Action</th></tr>
+      <tr><td>Pull / Build / Push</td><td>Build the image from <code>Dockerfile</code>, tag with <code>$SHORT_SHA</code>, push to Artifact Registry.</td></tr>
+      <tr><td>Set image name</td><td><code>sed</code> replaces <code>image: todo-api-image</code> in <code>k8s/deployment.yaml</code>.</td></tr>
+      <tr><td>Authenticate</td><td><code>gcloud container clusters get-credentials</code> for the target cluster.</td></tr>
+      <tr><td>CreateNamespace</td><td><code>kubectl apply -f k8s/common/</code>.</td></tr>
+      <tr><td>Deploy</td><td><code>kubectl apply -f k8s/</code>: ConfigMaps, Deployment, Service, Ingress.</td></tr>
+      <tr><td>Tag</td><td>Add the <code>latest</code> tag to the new image.</td></tr>
+    </table>
+    <p class="note">The Secret <code>todo-api-db-credentials</code> must exist before the pod starts. Create it out-of-band, and keep real values out of <code>k8s/db-secret.example.yaml</code>, because the pipeline applies everything in <code>k8s/</code>.</p>
+  </div>
+
+  <div class="card">
+    <h2>Prerequisites</h2>
+    <table>
+      <tr><td>Networking</td><td>VPC-native GKE cluster with a route to the Cloud SQL private IP (Private Service Access) on port 5432.</td></tr>
+      <tr><td>Cloud Trace</td><td>API enabled; node service account has <code>roles/cloudtrace.agent</code>; node pool scope <code>cloud-platform</code>. Workload Identity must be off, or the pod's identity needs the role.</td></tr>
+      <tr><td>Logging</td><td><code>GOOGLE_CLOUD_PROJECT</code> set in the Deployment so logs carry <code>logging.googleapis.com/trace</code>.</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>

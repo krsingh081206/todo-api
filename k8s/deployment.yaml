@@ -31,6 +31,10 @@ spec:
               value: production
             - name: LOG_LEVEL
               value: info
+            # Used to build logging.googleapis.com/trace so Cloud Logging links
+            # log entries to Cloud Trace. Set to the project that owns the traces.
+            - name: GOOGLE_CLOUD_PROJECT
+              value: gcp-poc-app-dev
             # Traces go to the collector sidecar over the pod-local network.
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://localhost:4317
