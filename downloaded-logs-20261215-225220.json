@@ -1,0 +1,188 @@
+[
+  {
+    "insertId": "yk6duvin4r7v17c7",
+    "jsonPayload": {
+      "hostname": "todo-api-bf77f9684-fq8nh",
+      "req": {
+        "remotePort": 54858,
+        "id": 1,
+        "params": {},
+        "query": {},
+        "headers": {
+          "host": "localhost:8080",
+          "content-type": "application/json",
+          "user-agent": "curl/8.5.0",
+          "content-length": "20",
+          "accept": "*/*"
+        },
+        "remoteAddress": "::ffff:127.0.0.1",
+        "method": "POST",
+        "url": "/todos"
+      },
+      "trace_id": "dc79b5de50f7ebbc745a1df13274342d",
+      "res": {
+        "statusCode": 201,
+        "headers": {
+          "content-length": "145",
+          "x-powered-by": "Express",
+          "etag": "W/\"91-Lt9q/czR36Cb4QGkWsmwH9MwAxU\"",
+          "content-type": "application/json; charset=utf-8"
+        }
+      },
+      "msg": "request completed",
+      "responseTime": 26,
+      "trace_flags": "01",
+      "timestamp": "2026-12-15T16:59:39.442Z",
+      "pid": 1,
+      "span_id": "61ea01a352ed0ee8"
+    },
+    "resource": {
+      "type": "k8s_container",
+      "labels": {
+        "location": "us-east4",
+        "project_id": "gcp-poc-app-dev",
+        "container_name": "todo-api",
+        "namespace_name": "todo-app",
+        "cluster_name": "example-private-cluster",
+        "pod_name": "todo-api-bf77f9684-fq8nh"
+      }
+    },
+    "timestamp": "2026-12-15T16:59:39.443598496Z",
+    "severity": "INFO",
+    "labels": {
+      "k8s-pod/app": "todo-api",
+      "logging.gke.io/top_level_controller_name": "todo-api",
+      "logging.gke.io/top_level_controller_type": "Deployment",
+      "k8s-pod/pod-template-hash": "bf77f9684",
+      "k8s-pod/topology_kubernetes_io/zone": "us-east4-c",
+      "k8s-pod/topology_kubernetes_io/region": "us-east4",
+      "compute.googleapis.com/resource_name": "gke-example-private-clus-private-pool-3e041568-lml1"
+    },
+    "logName": "projects/gcp-poc-app-dev/logs/stdout",
+    "receiveTimestamp": "2026-12-15T16:59:40.790168183Z"
+  },
+  {
+    "insertId": "c4mhodwdew62is1w",
+    "jsonPayload": {
+      "req": {
+        "params": {},
+        "url": "/todos",
+        "remoteAddress": "::ffff:127.0.0.1",
+        "query": {},
+        "headers": {
+          "accept": "*/*",
+          "content-length": "21",
+          "user-agent": "curl/8.5.0",
+          "host": "localhost:8080",
+          "content-type": "application/json"
+        },
+        "id": 2,
+        "method": "POST",
+        "remotePort": 45454
+      },
+      "timestamp": "2026-12-15T17:00:32.056Z",
+      "trace_flags": "01",
+      "span_id": "56e186b0a0ed548b",
+      "responseTime": 18,
+      "res": {
+        "statusCode": 201,
+        "headers": {
+          "content-length": "146",
+          "etag": "W/\"92-dWt1vNlwoxgkfQG8e/dN+iKEmNs\"",
+          "content-type": "application/json; charset=utf-8",
+          "x-powered-by": "Express"
+        }
+      },
+      "trace_id": "09f8dfffc27ebad6bfb672e801d992f8",
+      "msg": "request completed",
+      "hostname": "todo-api-bf77f9684-fq8nh",
+      "pid": 1
+    },
+    "resource": {
+      "type": "k8s_container",
+      "labels": {
+        "pod_name": "todo-api-bf77f9684-fq8nh",
+        "cluster_name": "example-private-cluster",
+        "namespace_name": "todo-app",
+        "project_id": "gcp-poc-app-dev",
+        "location": "us-east4",
+        "container_name": "todo-api"
+      }
+    },
+    "timestamp": "2026-12-15T17:00:32.056687002Z",
+    "severity": "INFO",
+    "labels": {
+      "logging.gke.io/top_level_controller_name": "todo-api",
+      "logging.gke.io/top_level_controller_type": "Deployment",
+      "k8s-pod/topology_kubernetes_io/zone": "us-east4-c",
+      "k8s-pod/topology_kubernetes_io/region": "us-east4",
+      "compute.googleapis.com/resource_name": "gke-example-private-clus-private-pool-3e041568-lml1",
+      "k8s-pod/pod-template-hash": "bf77f9684",
+      "k8s-pod/app": "todo-api"
+    },
+    "logName": "projects/gcp-poc-app-dev/logs/stdout",
+    "receiveTimestamp": "2026-12-15T17:00:35.796713974Z"
+  },
+  {
+    "insertId": "4mbml0fg4kocjw9f",
+    "jsonPayload": {
+      "res": {
+        "headers": {
+          "content-length": "147",
+          "etag": "W/\"93-6UVW9u3/cxpGmO4mDhM7N4scPGA\"",
+          "content-type": "application/json; charset=utf-8",
+          "x-powered-by": "Express"
+        },
+        "statusCode": 201
+      },
+      "msg": "request completed",
+      "trace_flags": "01",
+      "pid": 1,
+      "responseTime": 17,
+      "req": {
+        "id": 3,
+        "remoteAddress": "::ffff:127.0.0.1",
+        "method": "POST",
+        "params": {},
+        "query": {},
+        "remotePort": 34082,
+        "url": "/todos",
+        "headers": {
+          "user-agent": "curl/8.5.0",
+          "accept": "*/*",
+          "content-type": "application/json",
+          "host": "localhost:8080",
+          "content-length": "22"
+        }
+      },
+      "hostname": "todo-api-bf77f9684-fq8nh",
+      "span_id": "bc0670f00fb1b95c",
+      "timestamp": "2026-12-15T17:14:15.297Z",
+      "trace_id": "3a8e1312f7a295850f589b84e9892022"
+    },
+    "resource": {
+      "type": "k8s_container",
+      "labels": {
+        "project_id": "gcp-poc-app-dev",
+        "pod_name": "todo-api-bf77f9684-fq8nh",
+        "cluster_name": "example-private-cluster",
+        "namespace_name": "todo-app",
+        "location": "us-east4",
+        "container_name": "todo-api"
+      }
+    },
+    "timestamp": "2026-12-15T17:14:15.298325125Z",
+    "severity": "INFO",
+    "labels": {
+      "k8s-pod/pod-template-hash": "bf77f9684",
+      "logging.gke.io/top_level_controller_type": "Deployment",
+      "k8s-pod/app": "todo-api",
+      "logging.gke.io/top_level_controller_name": "todo-api",
+      "compute.googleapis.com/resource_name": "gke-example-private-clus-private-pool-3e041568-lml1",
+      "k8s-pod/topology_kubernetes_io/zone": "us-east4-c",
+      "k8s-pod/topology_kubernetes_io/region": "us-east4"
+    },
+    "logName": "projects/gcp-poc-app-dev/logs/stdout",
+    "receiveTimestamp": "2026-12-15T17:14:15.793072395Z"
+  }
+]
