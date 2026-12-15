@@ -21,6 +21,37 @@
 
 const pino = require('pino');
 const pinoHttp = require('pino-http');
+const { trace, isSpanContextValid } = require('@opentelemetry/api');
+
+/**
+ * Pino mixin that adds the GCP Cloud Logging trace correlation fields.
+ *
+ * Cloud Logging links a log entry to a trace in Trace Explorer only when the
+ * entry carries `logging.googleapis.com/trace` as
+ * `projects/<PROJECT_ID>/traces/<TRACE_ID>`. The project ID is read from
+ * GOOGLE_CLOUD_PROJECT; if it is not set, the fields are omitted.
+ *
+ * The OTel Pino instrumentation still adds trace_id, span_id and trace_flags.
+ * Outside an active span, nothing is added.
+ *
+ * @returns {Object} Extra fields to merge into the log entry
+ */
+function gcpTraceMixin() {
+  const projectId = process.env.GOOGLE_CLOUD_PROJECT;
+  if (!projectId) return {};
+
+  const span = trace.getActiveSpan();
+  if (!span) return {};
+
+  const spanContext = span.spanContext();
+  if (!isSpanContextValid(spanContext)) return {};
+
+  return {
+    'logging.googleapis.com/trace': `projects/${projectId}/traces/${spanContext.traceId}`,
+    'logging.googleapis.com/spanId': spanContext.spanId,
+    'logging.googleapis.com/trace_sampled': (spanContext.traceFlags & 1) === 1,
+  };
+}
 
 /**
  * Custom timestamp function that emits an ISO 8601 string under the
@@ -53,6 +84,7 @@ function isoTimestamp() {
 const logger = pino({
   level: process.env.LOG_LEVEL || 'info',
   timestamp: isoTimestamp,
+  mixin: gcpTraceMixin,
   formatters: {
     level(label) {
       return { severity: label.toUpperCase() };
@@ -98,3 +130,4 @@ module.exports = logger;
 // Named exports for the pino-http middleware
 module.exports.httpLogger = httpLogger;
 module.exports.requestLogger = httpLogger;
+module.exports.gcpTraceMixin = gcpTraceMixin;
