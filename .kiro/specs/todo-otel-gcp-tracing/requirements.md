@@ -118,6 +118,7 @@
 - `getNodeAutoInstrumentations()` must be registered, enabling automatic spans for Express, HTTP, pg, and Pino.
 - Resource attributes must include `service.name` ("todo-api"), `service.version`, and `deployment.environment`.
 - The `@opentelemetry/instrumentation-fs` instrumentation must be disabled to reduce noise.
+- The resource must be built with `resourceFromAttributes()` from `@opentelemetry/resources` 2.x (replacing `new Resource()` from 1.x), and the same resource must be used for traces and metrics.
 
 ### Requirement 3.2: OTLP gRPC Export to Sidecar
 
@@ -259,3 +260,114 @@
 - An index `idx_todos_completed` must be created on the `completed` column.
 - Migrations must run on application startup before the HTTP server starts listening.
 - Migration failure must prevent the application from starting (log error and exit).
+
+## 8. HTTP Latency Metrics
+
+### Requirement 8.1: HTTP Server Request Duration Histogram
+
+**User Story**: As a developer, I want the duration of every HTTP request recorded as a histogram by the existing auto-instrumentation, so that I can analyze request latency without adding manual instrumentation code.
+
+**Acceptance Criteria**:
+- When an HTTP request to the Todo API completes, `@opentelemetry/instrumentation-http` must record one observation in the histogram `http.server.request.duration` with unit `s` (seconds).
+- The application must not create manual metric instruments; the histogram must come from `instrumentation-http` loaded by `getNodeAutoInstrumentations()`.
+- The todo-api container must set `OTEL_SEMCONV_STABILITY_OPT_IN=http/dup` before `tracing.js` is loaded.
+- With `OTEL_SEMCONV_STABILITY_OPT_IN=http/dup`, HTTP server spans must keep the attributes required by Requirement 1.3 (`http.method`, `http.route`, `http.status_code`), and all existing tracing and log-correlation tests must pass.
+- For every pair of collections, the `count` of each `http.server.request.duration` stream must increase by exactly the number of completed requests with that stream's attribute set.
+- Every recorded duration must be `>= 0`; for each data point, `sum >= 0`, `min >= 0`, and `min <= max` when `count > 0`.
+- For a request whose handler is delayed by a known `d` seconds, the recorded value must be `>= d` (seconds, not milliseconds).
+
+### Requirement 8.2: Histogram Bucket and Drop Views
+
+**User Story**: As a developer, I want explicit histogram buckets tuned for this API and out-of-scope metrics dropped, so that p95/p99 are accurate and Cloud Monitoring receives only the latency metric.
+
+**Acceptance Criteria**:
+- The MeterProvider must register exactly one View matching `http.server.request.duration` with an explicit-bucket histogram aggregation and boundaries `[0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1, 2.5, 5, 10]` (seconds, strictly increasing, all > 0).
+- Every exported `http.server.request.duration` data point must have `buckets.boundaries` equal to the configured list, `buckets.counts.length === boundaries.length + 1`, and `sum(buckets.counts) === count`.
+- The MeterProvider must register Drop Views for `http.server.duration`, `http.client.*`, `db.client.*`, `nodejs.*`, and `v8js.*`.
+- The set of metric names exported by the application must be a subset of `{http.server.request.duration}`.
+- No View may set an attribute processor; the attribute set produced by `instrumentation-http` must pass through unchanged.
+- `tracing.js` must export `buildMetricViews`, `createMetricReader`, `HTTP_SERVER_DURATION_BUCKETS`, and `METRIC_EXPORT_INTERVAL_MS` so that tests can assert the configuration without starting the SDK.
+
+### Requirement 8.3: Bounded Metric Attributes
+
+**User Story**: As a developer, I want metric attributes limited to low-cardinality values, so that the number of time series and the Cloud Monitoring cost stay bounded and no request data leaks into metric labels.
+
+**Acceptance Criteria**:
+- The attribute keys of every exported `http.server.request.duration` data point must be a subset of `{http.request.method, http.route, http.response.status_code, url.scheme, network.protocol.version}`.
+- `http.request.method` must be a known HTTP method or `_OTHER`.
+- When present, `http.route` must be a registered route template (`/todos` or `/todos/:id`). The value must never contain a concrete ID, a query string, or the raw request path.
+- When a request matches no route, the data point must omit `http.route`.
+- No URL path or query, client address, user agent, or todo field may appear as a metric attribute.
+
+### Requirement 8.4: OTLP Metric Export to Sidecar
+
+**User Story**: As a developer, I want metrics exported to the sidecar collector over the same OTLP gRPC endpoint as traces, so that metrics and traces share one collection path.
+
+**Acceptance Criteria**:
+- The SDK must register a `PeriodicExportingMetricReader` with an `OTLPMetricExporter` from `@opentelemetry/exporter-metrics-otlp-grpc`.
+- The metric exporter URL must equal the trace exporter URL: `OTEL_EXPORTER_OTLP_ENDPOINT`, defaulting to `http://localhost:4317`.
+- The reader must use `exportIntervalMillis` of 60000 (60 s).
+- The reader's `exportTimeoutMillis` must be less than or equal to `exportIntervalMillis`.
+- The exporter must use cumulative aggregation temporality.
+- On SIGTERM, `sdk.shutdown()` must flush pending metric points once before the process exits.
+
+### Requirement 8.5: Metric Export Failure Isolation
+
+**User Story**: As a developer, I want metric export and setup failures isolated from request handling, so that a broken metrics path never affects application availability.
+
+**Acceptance Criteria**:
+- When the metrics endpoint is unreachable or a metric export fails, every request must return the same status and body it returns with metrics working, and the process must keep running.
+- If a metrics component throws during construction, `initializeTracing()` must log the error and return `undefined` without throwing, and the application must still start.
+- After a failed export, the next successful export must send cumulative totals, so request counts are not lost.
+
+### Requirement 8.6: Collector Metrics Pipeline
+
+**User Story**: As a platform engineer, I want the sidecar collector to forward metrics to Cloud Monitoring with GKE resource attributes, so that metrics are attached to the correct Kubernetes container.
+
+**Acceptance Criteria**:
+- The collector config must define a `resourcedetection` processor with `detectors: [gcp]`, `timeout: 5s`, and `override: false`.
+- The collector must define a `metrics` pipeline with receivers `[otlp]`, processors `[resourcedetection, resource, batch]`, and exporters `[googlecloud]`.
+- The `traces` pipeline must remain `[otlp] -> [resource, batch] -> [googlecloud]`.
+- The `googlecloud` exporter must write metrics with the default `workload.googleapis.com/` prefix using the same ADC credentials as traces, with no explicit credentials in the config.
+- `k8s/otel-collector-configmap.yaml` and the root `otel-collector-config.yaml` must contain identical collector configurations.
+
+### Requirement 8.7: Deployment Resource Attributes for Metrics
+
+**User Story**: As a platform engineer, I want the todo-api container to supply pod-level resource attributes, so that Cloud Monitoring maps the metric to the `k8s_container` monitored resource.
+
+**Acceptance Criteria**:
+- The todo-api container in `k8s/deployment.yaml` must set `OTEL_SEMCONV_STABILITY_OPT_IN=http/dup`.
+- The container must set `K8S_POD_NAME` from `metadata.name` and `K8S_NAMESPACE_NAME` from `metadata.namespace` via the downward API.
+- The container must set `OTEL_RESOURCE_ATTRIBUTES=k8s.pod.name=$(K8S_POD_NAME),k8s.namespace.name=$(K8S_NAMESPACE_NAME),k8s.container.name=todo-api`.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` must remain `http://localhost:4317`, shared by traces and metrics.
+- In Cloud Monitoring, the metric must appear on the `k8s_container` resource with `project_id=gcp-poc-app-dev`, `cluster_name=example-private-cluster`, `namespace_name=todo-app`, and `container_name=todo-api`.
+
+### Requirement 8.8: Cloud Monitoring IAM
+
+**User Story**: As a platform engineer, I want the node service account to have permission to write metrics, so that the collector can create time series in Cloud Monitoring without key files.
+
+**Acceptance Criteria**:
+- The node service account `dev-gke@gcp-poc-app-dev.iam.gserviceaccount.com` must be granted `roles/monitoring.metricWriter` on project `gcp-poc-app-dev`, and no broader monitoring role.
+- The `gcloud projects add-iam-policy-binding` command for this binding must be documented in `k8s/README.md`.
+- Authentication must use the node SA through ADC, with no key files and no Workload Identity.
+- If the binding is missing, the collector must log `PermissionDenied`, and the traces pipeline and the application must continue to work.
+
+### Requirement 8.9: Viewing p95/p99 Latency
+
+**User Story**: As a developer, I want to view p95 and p99 latency per route in Cloud Monitoring, so that I can find slow endpoints.
+
+**Acceptance Criteria**:
+- The metric must be available in Cloud Monitoring as `workload.googleapis.com/http.server.request.duration`, kind `CUMULATIVE`, value type `DISTRIBUTION`, unit `s`.
+- The metric labels must be `http_request_method`, `http_route`, `http_response_status_code`, `url_scheme`, and `network_protocol_version`.
+- In Metrics Explorer, the 95th and 99th percentile aligners (1-minute alignment period) grouped by `http_route` must return latency values in seconds, and only `/todos` and `/todos/:id` must appear as `http_route` values.
+- The stored bucket bounds (`explicitBuckets.bounds`) must equal the configured boundaries.
+- `k8s/README.md` must document the Metrics Explorer steps (resource **Kubernetes Container**, metric name, percentile aligner and reducer, group by `http_route`) and an example PromQL query.
+
+### Requirement 8.10: Metrics Dependencies
+
+**User Story**: As a developer, I want the metrics packages declared with versions compatible with the existing SDK, so that the MeterProvider and resource objects interoperate.
+
+**Acceptance Criteria**:
+- `package.json` must declare `@opentelemetry/sdk-metrics` `^2.0.0`.
+- `package.json` must declare `@opentelemetry/exporter-metrics-otlp-grpc` `^0.200.0`.
+- `package.json` must declare `@opentelemetry/resources` `^2.0.0`, replacing `^1.30.0`.

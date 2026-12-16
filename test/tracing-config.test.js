@@ -14,6 +14,8 @@ const MODULES = [
   '@opentelemetry/auto-instrumentations-node',
   '@opentelemetry/resources',
   '@opentelemetry/sdk-trace-base',
+  '@opentelemetry/sdk-metrics',
+  '@opentelemetry/exporter-metrics-otlp-grpc',
 ];
 
 const ENV_KEYS = ['NODE_ENV', 'OTEL_EXPORTER_OTLP_ENDPOINT'];
@@ -24,7 +26,8 @@ let calls;
 
 function fake(id, exports) {
   const resolved = rootRequire.resolve(id);
-  savedCache[resolved] = require.cache[resolved];
+  // Keep the original entry when a test re-fakes a module already faked in beforeEach.
+  if (!(resolved in savedCache)) savedCache[resolved] = require.cache[resolved];
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports, children: [], paths: [] };
 }
 
@@ -41,7 +44,10 @@ beforeEach(() => {
     delete process.env[k];
   }
   savedCache = {};
-  calls = { sdk: [], exporter: [], resource: [], autoInst: [], processor: [], start: 0 };
+  calls = {
+    sdk: [], exporter: [], resource: [], autoInst: [], processor: [],
+    metricExporter: [], reader: [], start: 0,
+  };
 
   fake('@opentelemetry/sdk-node', {
     NodeSDK: class {
@@ -57,10 +63,17 @@ beforeEach(() => {
     getNodeAutoInstrumentations: (cfg) => { calls.autoInst.push(cfg); return ['auto']; },
   });
   fake('@opentelemetry/resources', {
-    Resource: class { constructor(attrs) { this.attributes = attrs; calls.resource.push(attrs); } },
+    resourceFromAttributes: (attrs) => { calls.resource.push(attrs); return { attributes: attrs }; },
   });
   fake('@opentelemetry/sdk-trace-base', {
     BatchSpanProcessor: class { constructor(exp, opts) { this.exporter = exp; this.opts = opts; calls.processor.push(this); } },
+  });
+  fake('@opentelemetry/sdk-metrics', {
+    PeriodicExportingMetricReader: class { constructor(o) { this.opts = o; calls.reader.push(o); } },
+    AggregationType: { DEFAULT: 0, DROP: 1, SUM: 2, LAST_VALUE: 3, EXPLICIT_BUCKET_HISTOGRAM: 4, EXPONENTIAL_HISTOGRAM: 5 },
+  });
+  fake('@opentelemetry/exporter-metrics-otlp-grpc', {
+    OTLPMetricExporter: class { constructor(cfg) { calls.metricExporter.push(cfg); } },
   });
 });
 
@@ -132,6 +145,55 @@ describe('tracing config from environment', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mod = loadTracing();
     expect(mod.initializeTracing()).toBeUndefined();
+    errSpy.mockRestore();
+  });
+});
+
+describe('metrics config (Requirements 8.2, 8.4, 8.5)', () => {
+  it('metric exporter uses the OTEL_EXPORTER_OTLP_ENDPOINT override, same as traces', () => {
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://collector:4317';
+    loadTracing();
+    expect(calls.metricExporter).toEqual([{ url: 'http://collector:4317' }]);
+    expect(calls.metricExporter[0].url).toBe(calls.exporter[0].url);
+  });
+
+  it('metric exporter uses the default endpoint http://localhost:4317, same as traces', () => {
+    loadTracing();
+    expect(calls.metricExporter).toEqual([{ url: 'http://localhost:4317' }]);
+    expect(calls.metricExporter[0].url).toBe(calls.exporter[0].url);
+  });
+
+  // Property 17: export interval is 60 s and timeout does not exceed it.
+  it('reader exports every 60000 ms with exportTimeoutMillis <= exportIntervalMillis', () => {
+    const { METRIC_EXPORT_INTERVAL_MS } = loadTracing();
+    expect(calls.reader).toHaveLength(1);
+    expect(METRIC_EXPORT_INTERVAL_MS).toBe(60000);
+    expect(calls.reader[0].exportIntervalMillis).toBe(60000);
+    expect(calls.reader[0].exportTimeoutMillis).toBeLessThanOrEqual(calls.reader[0].exportIntervalMillis);
+  });
+
+  it('passes metricReader and views (with the bucket View) to NodeSDK', () => {
+    const { HTTP_SERVER_DURATION_BUCKETS } = loadTracing();
+    const cfg = calls.sdk[0];
+    expect(cfg.metricReader).toBeDefined();
+    expect(cfg.metricReader.opts).toBe(calls.reader[0]);
+    const bucketView = cfg.views.find((v) => v.instrumentName === 'http.server.request.duration');
+    expect(bucketView.aggregation.type).toBe(4);
+    expect(bucketView.aggregation.options.boundaries).toEqual(HTTP_SERVER_DURATION_BUCKETS);
+  });
+
+  // Property 16: metric setup failure is isolated.
+  it('returns undefined without throwing when PeriodicExportingMetricReader throws', () => {
+    fake('@opentelemetry/sdk-metrics', {
+      PeriodicExportingMetricReader: class { constructor() { throw new Error('reader boom'); } },
+      AggregationType: { DROP: 1, EXPLICIT_BUCKET_HISTOGRAM: 4 },
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let mod;
+    expect(() => { mod = loadTracing(); }).not.toThrow();
+    expect(mod.initializeTracing()).toBeUndefined();
+    expect(calls.start).toBe(0);
+    expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
   });
 });
