@@ -1,5 +1,7 @@
 # OpenTelemetry Collector configuration (sidecar in the todo-api pod).
-# Pipeline: traces -> [resource, batch] -> googlecloud (Cloud Trace).
+# Pipelines:
+#   traces  -> [resource, batch] -> googlecloud (Cloud Trace)
+#   metrics -> [resourcedetection, resource, batch] -> googlecloud (Cloud Monitoring)
 
 receivers:
   otlp:
@@ -18,10 +20,21 @@ processors:
         value: gcp_kubernetes_engine
         action: upsert
 
+  # Adds cloud.provider, cloud.platform, cloud.region / cloud.availability_zone,
+  # k8s.cluster.name and host.id from the GKE metadata server. The googlecloud
+  # exporter needs location and cluster name to map metrics to k8s_container.
+  # override: false keeps attributes already set by the app (k8s.pod.name etc.).
+  resourcedetection:
+    detectors: [gcp]
+    timeout: 5s
+    override: false
+
 exporters:
-  # Exports traces to Google Cloud Trace.
+  # Exports traces to Google Cloud Trace and metrics to Cloud Monitoring
+  # (default prefix workload.googleapis.com/).
   # Authentication uses Application Default Credentials via the GKE node's
-  # service account (roles/cloudtrace.agent). No credentials or key files are
+  # service account (roles/cloudtrace.agent for traces,
+  # roles/monitoring.metricWriter for metrics). No credentials or key files are
   # configured here. The project ID is auto-detected from the GKE metadata
   # server; to override it, set `project: ${env:GOOGLE_CLOUD_PROJECT}`.
   googlecloud:
@@ -31,4 +44,8 @@ service:
     traces:
       receivers: [otlp]
       processors: [resource, batch]
+      exporters: [googlecloud]
+    metrics:
+      receivers: [otlp]
+      processors: [resourcedetection, resource, batch]
       exporters: [googlecloud]

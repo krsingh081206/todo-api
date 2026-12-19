@@ -133,6 +133,74 @@ kubectl -n todo-app logs deploy/todo-api -c otel-collector | grep -iE 'permissio
 
 If authentication is misconfigured, the collector logs export errors and traces are dropped. The todo-api keeps serving requests, because the app exports to the collector asynchronously through the batch processor.
 
+## HTTP latency metrics (p95/p99)
+
+The app exports an HTTP server latency histogram through the same collector sidecar. The collector's `googlecloud` exporter writes it to Cloud Monitoring.
+
+### One-time IAM
+
+```sh
+# Enable the API if it isn't already
+gcloud services enable monitoring.googleapis.com --project gcp-poc-app-dev
+
+gcloud projects add-iam-policy-binding gcp-poc-app-dev \
+  --member="serviceAccount:dev-gke@gcp-poc-app-dev.iam.gserviceaccount.com" \
+  --role="roles/monitoring.metricWriter"
+```
+
+The node pool's `cloud-platform` scope already covers monitoring writes, so the node pool doesn't need to be recreated. Authentication uses the same node-SA ADC model as traces, with no key files. If the binding is missing, the collector logs `PermissionDenied` on `CreateTimeSeries`, and the app and traces keep working. IAM propagation can take a few minutes. No pod restart is needed.
+
+### What is emitted
+
+| | |
+|---|---|
+| Metric | `workload.googleapis.com/http.server.request.duration` |
+| Kind / type | `CUMULATIVE` / `DISTRIBUTION`, unit `s` |
+| Monitored resource | `k8s_container` |
+| Labels | `http_request_method`, `http_route`, `http_response_status_code`, `url_scheme`, `network_protocol_version` |
+| Export interval | 60 s |
+
+The metric depends on `OTEL_SEMCONV_STABILITY_OPT_IN=http/dup` and `OTEL_RESOURCE_ATTRIBUTES` (pod, namespace, container) in `deployment.yaml`. Both are already set.
+
+### Metrics Explorer
+
+1. Cloud Console, Monitoring, Metrics Explorer.
+2. Resource **Kubernetes Container**, metric `workload.googleapis.com/http.server.request.duration`.
+3. Filter `namespace_name = todo-app` and `container_name = todo-api`.
+4. Aggregation: aligner **95th percentile** (or **99th percentile**), alignment period **1 min**.
+5. Group by `http_route` (optionally also `http_request_method`), reducer **95th/99th percentile** to combine pods.
+
+Data appears about 2-3 minutes after the first traffic.
+
+Example PromQL (PromQL tab in Metrics Explorer, or a dashboard):
+
+```promql
+histogram_quantile(0.95, sum by (http_route, le) (rate(workload_googleapis_com:http_server_request_duration_bucket{monitored_resource="k8s_container", namespace_name="todo-app"}[5m])))
+```
+
+The PromQL metric name follows Cloud Monitoring's name mapping for `workload.googleapis.com` metrics. If the query returns nothing, pick the metric from the PromQL tab's metric picker to get the exact name. Use `0.99` for p99.
+
+### Verification
+
+```sh
+# Generate traffic
+kubectl -n todo-app port-forward deploy/todo-api 8080:8080 &
+for i in $(seq 1 50); do curl -s -o /dev/null http://localhost:8080/todos; curl -s -o /dev/null http://localhost:8080/todos/1; done
+
+# Collector export errors (expect no output)
+kubectl -n todo-app logs deploy/todo-api -c otel-collector | grep -iE "error|denied"
+
+# Optional: the metric descriptor exists (created on the first successful write)
+curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  "https://monitoring.googleapis.com/v3/projects/gcp-poc-app-dev/metricDescriptors/workload.googleapis.com/http.server.request.duration"
+```
+
+There is no `gcloud monitoring` command for metric descriptors, so the last check calls the REST API directly.
+
+### Percentile accuracy
+
+Percentiles are computed from bucket counts, not from raw samples. The bucket bounds in seconds are `0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1, 2.5, 5, 10`. A p95 value is interpolated within a bucket, so its accuracy is limited by that bucket's width (for example, anything between 1 s and 2.5 s lands in the same bucket).
+
 ## Ingress
 
 `ingress.yaml` creates a GKE external HTTP load balancer that routes all paths to `todo-api-svc:8080`. Apply it after the Service:

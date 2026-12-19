@@ -108,3 +108,54 @@
 - [ ] 13.5 Send request with W3C traceparent header and verify trace continuity in Cloud Trace
 - [ ] 13.6 Simulate database failure and verify 500 response, span exception attributes, and error trace in Cloud Trace
 - [ ] 13.7 Send 10 requests and verify span count in Cloud Trace equals or exceeds expected number
+
+## 14. HTTP Latency Metrics
+
+- [x] 14.1 Update package.json dependencies: add @opentelemetry/sdk-metrics ^2.0.0 and @opentelemetry/exporter-metrics-otlp-grpc ^0.200.0, change @opentelemetry/resources from ^1.30.0 to ^2.0.0, then run npm install to refresh package-lock.json
+  - _Requirements: 8.10_
+- [x] 14.2 Switch tracing.js resource construction from `new Resource()` to `resourceFromAttributes()` (resources 2.x), keeping service.name, service.version and deployment.environment; the same resource is used for traces and metrics
+  - _Requirements: 3.1_
+- [x] 14.3 Add metrics configuration to tracing.js: HTTP_SERVER_DURATION_BUCKETS, METRIC_EXPORT_INTERVAL_MS (60000), buildMetricViews() (one explicit-bucket View on http.server.request.duration with no attribute processor; Drop Views for http.server.duration, http.client.*, db.client.*, nodejs.*, v8js.*), and createMetricReader(url) (PeriodicExportingMetricReader + OTLPMetricExporter, cumulative temporality, exportTimeoutMillis <= exportIntervalMillis)
+  - _Requirements: 8.1, 8.2, 8.3, 8.4_
+- [x] 14.4 Wire metricReader and views into NodeSDK in initializeTracing() using the same OTEL_EXPORTER_OTLP_ENDPOINT as the trace exporter (default http://localhost:4317); keep metric setup failures inside the existing try/catch so initializeTracing() logs and returns undefined; export buildMetricViews, createMetricReader, HTTP_SERVER_DURATION_BUCKETS and METRIC_EXPORT_INTERVAL_MS
+  - _Requirements: 8.2, 8.4, 8.5, 3.2_
+- [x] 14.5 Update test/tracing-config.test.js fakes: replace the Resource fake with a resourceFromAttributes fake and add fakes for @opentelemetry/sdk-metrics and @opentelemetry/exporter-metrics-otlp-grpc; existing resource assertions must keep passing
+  - _Requirements: 3.1, 8.4_
+- [x] 14.6 Add config tests in test/tracing-config.test.js: metric exporter URL equals trace exporter URL (env and default), exportIntervalMillis === 60000 and exportTimeoutMillis <= exportIntervalMillis (Property 17), and a throwing PeriodicExportingMetricReader fake makes initializeTracing() return undefined without throwing (Property 16)
+  - _Requirements: 8.4, 8.5, 3.2_
+- [x] 14.7 Add unit test for buildMetricViews(): exactly one View for http.server.request.duration with boundaries equal to HTTP_SERVER_DURATION_BUCKETS (strictly increasing, all > 0, Property 9), Drop Views for every out-of-scope metric (Property 14), and no View sets an attribute processor
+  - _Requirements: 8.2, 8.3_
+- [x] 14.8 Create test/http-metrics.test.js using an in-memory metric reader with the real Views and instrumentation-http/express (OTEL_SEMCONV_STABILITY_OPT_IN=http/dup, mocked pg pool); after requests, assert http.server.request.duration has unit s, http.route is a template (/todos, /todos/:id), count matches the number of requests, buckets.boundaries equal the configured list, and http.server.duration is not exported. If in-process instrumentation is unreliable under vitest, run the scenario in a child process and assert on its JSON output
+  - _Requirements: 8.1, 8.2, 8.3_
+- [ ]* 14.9 Write property test (fast-check) for one observation per completed request
+  - **Property 7: One Histogram Observation per Completed Request**
+  - **Validates: Requirements 8.1**
+- [ ]* 14.10 Write property test (fast-check) for bucket counts summing to total count
+  - **Property 8: Bucket Counts Sum to Total Count**
+  - **Validates: Requirements 8.2**
+- [ ]* 14.11 Write property test (fast-check) for non-negative durations
+  - **Property 10: Non-Negative Durations**
+  - **Validates: Requirements 8.1**
+- [ ]* 14.12 Write property test (fast-check) that http.route never contains a concrete ID, query string or raw path, and is omitted for unmatched routes
+  - **Property 12: http.route Never Contains a Concrete ID**
+  - **Validates: Requirements 8.3**
+- [ ]* 14.13 Write property test (fast-check) for the bounded attribute set and allowed http.request.method values
+  - **Property 13: Bounded Attribute Set**
+  - **Validates: Requirements 8.3**
+- [ ]* 14.14 Write example test: handler delayed by d = 0.12 s records v >= 0.12 in bucket index 6 or later, and sum >= 0.12
+  - **Property 11: Duration Is Recorded in Seconds and Is Plausible**
+  - **Validates: Requirements 8.1**
+- [x] 14.15 Update the todo-api container env in k8s/deployment.yaml: OTEL_SEMCONV_STABILITY_OPT_IN=http/dup, K8S_POD_NAME (fieldRef metadata.name), K8S_NAMESPACE_NAME (fieldRef metadata.namespace), and OTEL_RESOURCE_ATTRIBUTES=k8s.pod.name=$(K8S_POD_NAME),k8s.namespace.name=$(K8S_NAMESPACE_NAME),k8s.container.name=todo-api (declared after the two vars it references); keep OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+  - _Requirements: 8.1, 8.7_
+- [x] 14.16 Update collector config in both k8s/otel-collector-configmap.yaml and otel-collector-config.yaml (identical content): add resourcedetection processor (detectors [gcp], timeout 5s, override false) and a metrics pipeline [otlp] -> [resourcedetection, resource, batch] -> [googlecloud]; leave the traces pipeline and googlecloud exporter unchanged, with no explicit credentials
+  - _Requirements: 8.6_
+- [x] 14.17 Add a manifest/config consistency test (e.g. test/k8s-metrics-config.test.js) that parses k8s/deployment.yaml and both collector configs: asserts the todo-api env vars from 14.15, that the two collector configs are identical, that the metrics pipeline and resourcedetection processor match 14.16, and that the traces pipeline is unchanged
+  - _Requirements: 8.6, 8.7_
+- [x] 14.18 Update k8s/README.md: document the gcloud command granting roles/monitoring.metricWriter to dev-gke@gcp-poc-app-dev.iam.gserviceaccount.com, the Metrics Explorer steps for p95/p99 (Kubernetes Container resource, metric workload.googleapis.com/http.server.request.duration, percentile aligner and reducer, 1-minute alignment, group by http_route), and the example PromQL histogram_quantile query
+  - _Requirements: 8.8, 8.9_
+- [x] 14.19 Regression: run the full test suite (npm test) with OTEL_SEMCONV_STABILITY_OPT_IN=http/dup and confirm existing tracing, span-attribute and log-correlation tests still pass; fix any breakage
+  - **Property 15: Span Attributes Unchanged by Semconv Opt-In**
+  - _Requirements: 1.3, 8.1_
+- [x] 14.20 Checkpoint - Ensure all tests pass, ask the user if questions arise.
+- [ ] 14.21 Manual verification on GKE (performed by the user, not a coding task): after deploying, confirm workload.googleapis.com/http.server.request.duration appears in Metrics Explorer on k8s_container with only /todos and /todos/:id as http_route, p95/p99 return values in seconds, timeSeries.list shows explicitBuckets.bounds equal to the configured boundaries, and the collector logs show no PermissionDenied
+  - _Requirements: 8.7, 8.8, 8.9_
